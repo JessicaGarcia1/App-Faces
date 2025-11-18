@@ -23,7 +23,8 @@ class _ResnetScreenState extends State<ResnetScreen> {
   File? _image;
   String? _pathImg;
 
-  final url = Uri.parse("https://poner pag de render aca/v1/models/flower:predict"); //
+  final url = Uri.parse("https://faces-serving.onrender.com/v1/models/faces-model:predict"); 
+  // final url = Uri.parse("https://flowers-serving-l4tu.onrender.com/v1/models/flowers_model:predict"); //
   final headers = {"Content-Type": "application/json;charset=UTF-8"};
 
   @override
@@ -37,14 +38,13 @@ class _ResnetScreenState extends State<ResnetScreen> {
       if (image == null) return;
 
       final imagePermanent = await saveFilePermanently(image.path);
-
       _pathImg = image.path;
 
       setState(() {
         _image = imagePermanent;
       });
     } on PlatformException catch (e) {
-      print("Falló al obtener recursos de las imágenes: $e");
+      print("Falló al obtener imagen: $e");
     }
   }
 
@@ -55,25 +55,28 @@ class _ResnetScreenState extends State<ResnetScreen> {
     return File(imagePath).copy(image.path);
   }
 
- 
+  // 🔥🔥🔥 CORREGIDO: convertir imagen a GRAYSCALE 150×150×1 normalizada
   Future<List<List<List<double>>>> processImage(File file) async {
     final bytes = await file.readAsBytes();
     img.Image? image = img.decodeImage(bytes);
 
     if (image == null) return [];
 
-    img.Image resized = img.copyResize(image, width: 64, height: 64);
+    // Convertir a escala de grises
+    img.Image grayscale = img.grayscale(image);
 
+    // Redimensionar a 150x150 según tu modelo
+    img.Image resized = img.copyResize(grayscale, width: 150, height: 150);
+
+    // Convertir a 150×150×1 normalizado (0–1)
     List<List<List<double>>> result = List.generate(
-      64,
+      150,
       (i) => List.generate(
-        64,
+        150,
         (j) {
           int pixel = resized.getPixel(j, i);
-          double r = ((pixel >> 16) & 0xFF) / 255.0;
-          double g = ((pixel >> 8) & 0xFF) / 255.0;
-          double b = (pixel & 0xFF) / 255.0;
-          return [r, g, b];
+          double gray = img.getLuminance(pixel) / 255.0;
+          return [gray]; // canal único
         },
       ),
     );
@@ -84,6 +87,7 @@ class _ResnetScreenState extends State<ResnetScreen> {
   Future<void> uploadImage() async {
     if (_pathImg == null) return;
 
+    // Mostrar loading
     showDialog(
       context: context,
       builder: (context) => const Center(child: CircularProgressIndicator()),
@@ -92,6 +96,7 @@ class _ResnetScreenState extends State<ResnetScreen> {
     try {
       final processedImage = await processImage(File(_pathImg!));
 
+      // Crear JSON para TensorFlow Serving
       final predictionInstance = {
         "instances": [processedImage]
       };
@@ -102,28 +107,29 @@ class _ResnetScreenState extends State<ResnetScreen> {
         body: jsonEncode(predictionInstance),
       );
 
-      Navigator.pop(context); 
+      Navigator.pop(context);
+
       if (res.statusCode == 200) {
         final jsonPrediction = jsonDecode(res.body);
         final pred = jsonPrediction['predictions'][0] as List;
 
-        
+        // Obtener el índice con mayor probabilidad
         final maxIndex = pred.indexOf(pred.reduce((a, b) => a > b ? a : b));
 
-      
+        // Leer labels desde index.json
         final value = await rootBundle.loadString('assets/json/index.json');
-        var datos = json.decode(value);
-        var classResultPrediction = datos[maxIndex.toString()][1];
+        var data = json.decode(value);
+        var classResultPrediction = data[maxIndex.toString()][1];
 
         Alert(
           context: context,
           type: AlertType.success,
           title: "¡Predicción exitosa!",
-          desc: "ID: $maxIndex\nResultado: $classResultPrediction",
+          desc: "Clase: $classResultPrediction\n(Proba: ${pred[maxIndex].toStringAsFixed(4)})",
           buttons: [
             DialogButton(
               child: const Text(
-                "Confirmar",
+                "Aceptar",
                 style: TextStyle(color: Colors.white, fontSize: 20),
               ),
               onPressed: () => Navigator.pop(context),
@@ -141,7 +147,7 @@ class _ResnetScreenState extends State<ResnetScreen> {
           buttons: [
             DialogButton(
               child: const Text(
-                "Confirmar",
+                "Aceptar",
                 style: TextStyle(color: Colors.white, fontSize: 20),
               ),
               onPressed: () => Navigator.pop(context),
@@ -191,7 +197,7 @@ class _ResnetScreenState extends State<ResnetScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Resnet',
+                        'Reconocimiento de Personas',
                         style: Theme.of(context).textTheme.bodyLarge,
                       ),
                       sizedBox,
